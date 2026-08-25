@@ -13,39 +13,41 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Deploy Backend to EC2
-        env:
-          SERVER_HOST: ${{ secrets.SERVER_HOST }}
-          SERVER_USER: ${{ secrets.SERVER_USER }}
-          SERVER_PORT: ${{ secrets.SERVER_PORT }}
-          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+      - name: Deploy Backend through Frontend EC2
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          port: ${{ secrets.SERVER_PORT }}
 
-        run: |
-          set -e
-
-          mkdir -p ~/.ssh
-
-          echo "$SERVER_SSH_KEY" > ~/.ssh/id_rsa
-          chmod 600 ~/.ssh/id_rsa
-
-          ssh-keyscan -p "$SERVER_PORT" "$SERVER_HOST" >> ~/.ssh/known_hosts
-
-          ssh -p "$SERVER_PORT" "$SERVER_USER@$SERVER_HOST" << 'EOF'
+          script: |
             set -e
 
-            cd /home/ubuntu/3tier-backend
+            echo "Connected to Frontend EC2"
 
-            echo "Pulling latest main branch..."
-            git pull --ff-only origin main
+            ssh -i /home/ubuntu/db-key.pem \
+              -o StrictHostKeyChecking=no \
+              ${{ secrets.BACKEND_SERVER_USER }}@${{ secrets.BACKEND_SERVER_HOST }} << 'EOF'
 
-            echo "Building backend Docker image..."
-            docker compose -f docker-compose.backend.yml build --no-cache
+              set -e
 
-            echo "Starting backend..."
-            docker compose -f docker-compose.backend.yml up -d
+              echo "Connected to Backend EC2"
 
-            echo "Checking backend container..."
-            docker ps
+              cd /home/ubuntu/taskmanager-backend
 
-            echo "Backend deployment completed"
-          EOF
+              echo "Pulling latest backend code..."
+              git pull --ff-only origin main
+
+              echo "Building backend..."
+              docker compose build --no-cache
+
+              echo "Starting backend..."
+              docker compose up -d --remove-orphans
+
+              echo "Checking backend container..."
+              docker ps --filter "name=taskmanager-backend"
+
+              echo "Backend deployment completed successfully"
+
+            EOF
